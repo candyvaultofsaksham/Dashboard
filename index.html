@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>CVS - Live Command Dashboard</title>
+<style>
+    :root {
+        --bg-color: #0d0115;
+        --bg-gradient: radial-gradient(circle at 50% 50%, #1a0033 0%, #000000 100%);
+        --pink-neon: #FF007F;
+        --cyan-neon: #00F0FF;
+        --purple-deep: #4B0082;
+        --gold-neon: #FFD700;
+        --glass-bg: rgba(20, 5, 35, 0.45);
+        --glass-border: rgba(255, 255, 255, 0.08);
+        --text-main: #ffffff;
+        --text-muted: rgba(255, 255, 255, 0.6);
+        --font-stack: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        --transition-fast: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        --transition-smooth: 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+    body {
+        background-color: var(--bg-color);
+        background-image: var(--bg-gradient);
+        color: var(--text-main);
+        font-family: var(--font-stack);
+        height: 100vh;
+        width: 100vw;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); }
+    ::-webkit-scrollbar-thumb { background: var(--purple-deep); border-radius: 3px; }
+
+    /* --- SPLASH SCREEN --- */
+    #splash {
+        position: fixed; inset: 0; background: #000; z-index: 9999;
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        transition: opacity 1s ease; cursor: pointer;
+    }
+    .splash-logo-container {
+        position: relative; width: 300px; height: 300px;
+        display: flex; justify-content: center; align-items: center; pointer-events: none;
+    }
+    .splash-logo { width: 250px; object-fit: contain; position: absolute; }
+    .split-top { clip-path: polygon(0 0, 100% 0, 100% 50%, 0 50%); transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.8s; }
+    .split-bottom { clip-path: polygon(0 50%, 100% 50%, 100% 100%, 0 100%); transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.8s; }
+    .vault-glow {
+        position: absolute; inset: 0; background: radial-gradient(circle, var(--pink-neon) 0%, transparent 70%);
+        opacity: 0; mix-blend-mode: screen; transform: scale(0.5); transition: all 1s ease-out;
+    }
+    .splash-text { margin-top: 30px; font-size: 1rem; color: var(--cyan-neon); letter-spacing: 3px; animation: pulseText 1.5s infinite; pointer-events: none; }
+    @keyframes pulseText { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+    /* --- PARTICLES --- */
+    #particles { position: fixed; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+    .particle {
+        position: absolute; border-radius: 50%; filter: blur(3px); opacity: 0.3;
+        animation: floatUp linear infinite;
+    }
+    @keyframes floatUp { 0% { transform: translateY(100vh) scale(0.5); opacity: 0; } 50% { opacity: 0.5; } 100% { transform: translateY(-10vh) scale(1.5); opacity: 0; } }
+
+    /* --- HEADER --- */
+    header {
+        position: relative; z-index: 10; height: 70px; display: flex; align-items: center; justify-content: space-between;
+        padding: 0 30px; background: rgba(0, 0, 0, 0.4); backdrop-filter: blur(10px); border-bottom: 1px solid var(--glass-border);
+    }
+    .header-left, .header-right { display: flex; align-items: center; gap: 20px; }
+    .header-logo { height: 40px; object-fit: contain; }
+    .clock { font-size: 1.2rem; font-variant-numeric: tabular-nums; font-weight: bold; color: var(--cyan-neon); text-shadow: 0 0 8px var(--cyan-neon); }
+    .live-indicator { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: bold; color: var(--pink-neon); letter-spacing: 1px; }
+    .live-dot { width: 10px; height: 10px; background: var(--pink-neon); border-radius: 50%; animation: blinkRed 1s infinite; box-shadow: 0 0 10px var(--pink-neon); }
+    @keyframes blinkRed { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    /* --- MAIN DASHBOARD LAYOUT --- */
+    main { position: relative; z-index: 10; flex: 1; padding: 20px; display: grid; gap: 20px; grid-template-columns: 3fr 1fr; height: calc(100vh - 70px); }
+    @media (max-width: 1024px) { main { grid-template-columns: 1fr; overflow-y: auto; height: auto; } }
+
+    /* Glass Panels */
+    .glass-panel {
+        background: var(--glass-bg); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+        border: 1px solid var(--glass-border); border-radius: 20px; padding: 20px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), inset 0 0 15px rgba(255, 255, 255, 0.02);
+        display: flex; flex-direction: column; transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+    }
+    .glass-panel:hover { transform: translateY(-2px); box-shadow: 0 15px 40px rgba(0, 0, 0, 0.6), inset 0 0 20px rgba(0, 240, 255, 0.05); border-color: rgba(0, 240, 255, 0.2); }
+    .panel-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-muted); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    .panel-value { font-size: 2.5rem; font-weight: 800; color: var(--text-main); text-shadow: 0 0 15px rgba(255,255,255,0.3); line-height: 1; }
+    .val-cyan { color: var(--cyan-neon); text-shadow: 0 0 15px rgba(0, 240, 255, 0.4); }
+    .val-pink { color: var(--pink-neon); text-shadow: 0 0 15px rgba(255, 0, 127, 0.4); }
+    .val-gold { color: var(--gold-neon); text-shadow: 0 0 15px rgba(255, 215, 0, 0.4); }
+
+    /* Left Grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; align-content: start; }
+    .span-2 { grid-column: span 2; }
+    @media (max-width: 600px) { .span-2 { grid-column: span 1; } }
+
+    /* Mini Charts / Meters */
+    .meter-container { height: 60px; display: flex; align-items: flex-end; gap: 4px; margin-top: 15px; }
+    .meter-bar { flex: 1; background: var(--cyan-neon); opacity: 0.5; border-radius: 4px 4px 0 0; transition: height 0.3s ease; height: 10%; box-shadow: 0 0 10px var(--cyan-neon); }
+    .meter-bar:nth-child(even) { background: var(--pink-neon); box-shadow: 0 0 10px var(--pink-neon); }
+    
+    .pulse-graph { display: flex; align-items: center; justify-content: space-between; height: 40px; margin-top: 15px; }
+    .pulse-node { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); transition: all 0.2s; }
+    .pulse-node.active { background: var(--gold-neon); transform: scale(2); box-shadow: 0 0 10px var(--gold-neon); }
+
+    /* Right Feed */
+    .feed-container { display: flex; flex-direction: column; overflow: hidden; height: 100%; }
+    .feed-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 5px; }
+    .tx-item { 
+        background: rgba(0,0,0,0.3); border-radius: 12px; padding: 12px 15px; display: flex; justify-content: space-between; align-items: center;
+        border-left: 4px solid #333; animation: slideInFeed 0.3s ease-out;
+    }
+    @keyframes slideInFeed { from { transform: translateX(50px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    .tx-item.type-reward { border-left-color: var(--cyan-neon); }
+    .tx-item.type-deduction { border-left-color: var(--pink-neon); }
+    .tx-info { display: flex; flex-direction: column; gap: 4px; }
+    .tx-name { font-weight: bold; font-size: 0.95rem; }
+    .tx-time { font-size: 0.7rem; color: var(--text-muted); }
+    .tx-amount { font-weight: bold; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+    .tx-item.type-reward .tx-amount { color: var(--cyan-neon); }
+    .tx-item.type-deduction .tx-amount { color: var(--pink-neon); }
+
+    /* --- ALERT SYSTEM (100+ Styles generated dynamically via JS CSS injection) --- */
+    #alert-container { position: fixed; bottom: 30px; right: 30px; width: 350px; display: flex; flex-direction: column-reverse; gap: 15px; z-index: 9000; pointer-events: none; }
+    @media (max-width: 600px) { #alert-container { top: 80px; bottom: auto; right: 10px; left: 10px; width: auto; flex-direction: column; } }
+    
+    .sys-alert {
+        background: rgba(10, 0, 20, 0.85); backdrop-filter: blur(15px); border-radius: 12px; padding: 16px 20px;
+        color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.8); display: flex; flex-direction: column; gap: 5px;
+        position: relative; overflow: hidden; transform-origin: center right; will-change: transform, opacity;
+    }
+    .alert-title { font-size: 0.75rem; text-transform: uppercase; font-weight: 800; letter-spacing: 1px; opacity: 0.8; }
+    .alert-msg { font-size: 1.1rem; font-weight: 600; line-height: 1.3; }
+    .alert-icon { position: absolute; right: -10px; bottom: -10px; font-size: 4rem; opacity: 0.1; filter: blur(2px); }
+
+    /* Dynamic Alert CSS Container */
+    #dynamic-alert-styles {}
+</style>
+</head>
+<body>
+
+    <div id="particles"></div>
+
+    <div id="splash">
+        <div class="splash-logo-container">
+            <img src="cvs full logo copy.svg" alt="CVS Logo" class="splash-logo split-top" id="logo-top" onerror="this.style.display='none'">
+            <img src="cvs full logo copy.svg" alt="CVS Logo" class="splash-logo split-bottom" id="logo-bottom" onerror="this.style.display='none'">
+            <div class="vault-glow" id="vault-glow"></div>
+            <div style="position: absolute; color: white; font-weight: bold; font-size: 1.5rem; z-index: -1;" id="logo-fallback">CVS SYSTEM</div>
+        </div>
+        <div class="splash-text">CLICK ANYWHERE TO INITIALIZE</div>
+    </div>
+
+    <header>
+        <div class="header-left">
+            <img src="cvs short embled copy.svg" alt="CVS" class="header-logo" onerror="this.style.display='none'">
+            <img src="hungama logo copy.svg" alt="Hungama" class="header-logo" style="height: 30px;" onerror="this.style.display='none'">
+            <div class="live-indicator"><div class="live-dot"></div> LIVE COMMAND</div>
+        </div>
+        <div class="header-right">
+            <div class="clock" id="live-clock">00:00:00</div>
+            <img src="leo-logo.svg" alt="Leo" class="header-logo" style="height: 25px; opacity: 0.6;" onerror="this.style.display='none'">
+        </div>
+    </header>
+
+    <main>
+        <div class="stats-grid">
+            <div class="glass-panel">
+                <div class="panel-title">Total Players <span style="color:var(--cyan-neon)">🍬</span></div>
+                <div class="panel-value val-cyan" id="stat-players">0</div>
+            </div>
+            <div class="glass-panel">
+                <div class="panel-title">Candies In Circulation <span style="color:var(--pink-neon)">⚡</span></div>
+                <div class="panel-value val-pink" id="stat-circulation">0</div>
+            </div>
+            <div class="glass-panel">
+                <div class="panel-title">Total Transactions <span style="color:white">🔄</span></div>
+                <div class="panel-value" id="stat-tx-count">0</div>
+            </div>
+            <div class="glass-panel">
+                <div class="panel-title">Active Today <span style="color:var(--gold-neon)">🔥</span></div>
+                <div class="panel-value val-gold" id="stat-active">0</div>
+            </div>
+
+            <div class="glass-panel span-2">
+                <div class="panel-title">Top Balance Holder 👑</div>
+                <div style="display: flex; justify-content: space-between; align-items: flex-end;">
+                    <div style="font-size: 1.5rem; font-weight: bold;" id="stat-top-name">Awaiting Data...</div>
+                    <div class="panel-value val-cyan" id="stat-top-bal" style="font-size: 2rem;">0</div>
+                </div>
+            </div>
+
+            <div class="glass-panel span-2">
+                <div class="panel-title">Highest Spender 💸</div>
+                <div style="display: flex; justify-content: space-between; align-items: flex-end;">
+                    <div style="font-size: 1.5rem; font-weight: bold;" id="stat-spend-name">Awaiting Data...</div>
+                    <div class="panel-value val-pink" id="stat-spend-val" style="font-size: 2rem;">0</div>
+                </div>
+            </div>
+
+            <div class="glass-panel">
+                <div class="panel-title">Velocity Meter ⏱</div>
+                <div class="meter-container" id="velocity-meter">
+                    </div>
+            </div>
+            
+            <div class="glass-panel">
+                <div class="panel-title">Activity Pulse 📡</div>
+                <div class="pulse-graph" id="activity-pulse">
+                    </div>
+            </div>
+        </div>
+
+        <div class="glass-panel feed-container">
+            <div class="panel-title" style="margin-bottom: 20px;">Live Transaction Feed</div>
+            <div class="feed-list" id="tx-feed">
+                </div>
+        </div>
+    </main>
+
+    <div id="alert-container"></div>
+
+    <style id="dynamic-alert-styles"></style>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+        import { getFirestore, collection, onSnapshot, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyA3CBPUVuYIQO6hVe_9azB0DybUvPMVSo4",
+            authDomain: "candyvault-hungama3.firebaseapp.com",
+            projectId: "candyvault-hungama3",
+            storageBucket: "candyvault-hungama3.firebasestorage.app",
+            messagingSenderId: "329773644616",
+            appId: "1:329773644616:web:dd26eac1982cce2e0a517d"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        // --- AUDIO ENGINE ---
+        class AudioEngine {
+            constructor() {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            resume() { if (this.ctx.state === 'suspended') this.ctx.resume(); }
+            playTone(freq, type, duration, vol=0.1) {
+                if(!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type; osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.start();
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                osc.stop(this.ctx.currentTime + duration);
+            }
+            pop() { this.playTone(800, 'sine', 0.1, 0.05); }
+            bassPulse() { this.playTone(150, 'sawtooth', 0.3, 0.2); setTimeout(()=>this.playTone(100, 'sine', 0.4, 0.2), 100); }
+            highTone() { this.playTone(1200, 'square', 0.1, 0.05); setTimeout(()=>this.playTone(1600, 'sine', 0.3, 0.05), 100); }
+            alertChime() { this.playTone(600, 'triangle', 0.2, 0.1); setTimeout(()=>this.playTone(900, 'triangle', 0.4, 0.1), 150); }
+        }
+        const audio = new AudioEngine();
+
+        // --- UI UTILS ---
+        const formatNum = (num) => num ? num.toLocaleString() : "0";
+        const timeStr = (date) => date.toLocaleTimeString('en-US', { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+        // Update Clock
+        setInterval(() => { document.getElementById('live-clock').innerText = timeStr(new Date()); }, 1000);
+
+        // Particles setup
+        const pCont = document.getElementById('particles');
+        for(let i=0; i<30; i++) {
+            let p = document.createElement('div'); p.className = 'particle';
+            let size = Math.random() * 10 + 2;
+            p.style.width = size+'px'; p.style.height = size+'px';
+            p.style.left = Math.random() * 100 + 'vw';
+            p.style.background = Math.random() > 0.5 ? 'var(--pink-neon)' : 'var(--cyan-neon)';
+            p.style.animationDuration = (Math.random() * 15 + 5) + 's';
+            p.style.animationDelay = (Math.random() * 5) + 's';
+            pCont.appendChild(p);
+        }
+
+        // --- DYNAMIC CSS GENERATOR FOR 100+ ALERT STYLES ---
+        const generateAlertStyles = () => {
+            const colors = [
+                {n: 'c1', bg: '#2a0018', border: '#FF007F', text: '#FF007F'}, 
+                {n: 'c2', bg: '#001a1a', border: '#00F0FF', text: '#00F0FF'}, 
+                {n: 'c3', bg: '#1a1a00', border: '#FFD700', text: '#FFD700'}, 
+                {n: 'c4', bg: '#110022', border: '#9D00FF', text: '#b366ff'}, 
+                {n: 'c5', bg: '#220a00', border: '#FF4500', text: '#FF7F50'}, 
+                {n: 'c6', bg: '#002200', border: '#00FF00', text: '#66ff66'}, 
+                {n: 'c7', bg: '#222', border: '#fff', text: '#fff'},       
+                {n: 'c8', bg: 'linear-gradient(45deg, #110, #300)', border: '#ff3300', text: '#ff9966'}, 
+                {n: 'c9', bg: '#001122', border: '#0066ff', text: '#66aaff'}, 
+                {n: 'c10', bg: 'linear-gradient(90deg, #200, #002)', border: '#ff00ff', text: '#ff66ff'} 
+            ];
+            
+            const borders = [
+                {n: 'b1', css: 'border: 2px solid var(--borderColor); box-shadow: 0 0 15px var(--borderColor);'}, 
+                {n: 'b2', css: 'border: 2px dashed var(--borderColor); animation: bDash 10s linear infinite;'}, 
+                {n: 'b3', css: 'border-left: 6px solid var(--borderColor); border-right: 6px solid var(--borderColor);'}, 
+                {n: 'b4', css: 'border: 3px double var(--borderColor); box-shadow: inset 0 0 10px var(--borderColor);'}, 
+                {n: 'b5', css: 'border-bottom: 4px solid var(--borderColor); background: linear-gradient(0deg, rgba(255,255,255,0.05), transparent);'} 
+            ];
+
+            const anims = [
+                {n: 'a1', kf: 'from { transform: translateX(120%); opacity: 0; } to { transform: translateX(0); opacity: 1; }'}, 
+                {n: 'a2', kf: '0% { transform: scale(0.5); opacity: 0; } 70% { transform: scale(1.05); } 100% { transform: scale(1); opacity: 1; }'}, 
+                {n: 'a3', kf: 'from { transform: translateY(-50px); opacity: 0; } to { transform: translateY(0); opacity: 1; }'}, 
+                {n: 'a4', kf: '0% { transform: translateX(100%) skewX(-15deg); } 100% { transform: translateX(0) skewX(0); }'}, 
+                {n: 'a5', kf: '0% { transform: scaleY(0.1); opacity: 0; } 100% { transform: scaleY(1); opacity: 1; }'}, 
+                {n: 'a6', kf: 'from { transform: rotateX(90deg); opacity: 0; } to { transform: rotateX(0); opacity: 1; }'}, 
+                {n: 'a7', kf: '0% { filter: blur(10px); opacity: 0; transform: scale(1.2); } 100% { filter: blur(0); opacity: 1; transform: scale(1); }'}, 
+                {n: 'a8', kf: '0% { transform: translateX(50px); opacity: 0; } 20% { transform: translateX(-10px); } 40% { transform: translateX(5px); } 100% { transform: translateX(0); opacity: 1; }'}, 
+                {n: 'a9', kf: '0% { clip-path: inset(0 100% 0 0); } 100% { clip-path: inset(0 0 0 0); }'}, 
+                {n: 'a10', kf: '0% { transform: rotate(-5deg) scale(0.9); opacity: 0; } 100% { transform: rotate(0) scale(1); opacity: 1; }'} 
+            ];
+
+            let cssStr = `@keyframes bDash { to { background-position: 50px 0; } }\n`;
+            
+            anims.forEach(a => { cssStr += `@keyframes kf_${a.n} { ${a.kf} }\n`; });
+
+            colors.forEach(c => {
+                cssStr += `.t-${c.n} { --borderColor: ${c.border}; --textColor: ${c.text}; background: ${c.bg}; }\n`;
+                cssStr += `.t-${c.n} .alert-title { color: var(--textColor); }\n`;
+            });
+
+            borders.forEach(b => {
+                cssStr += `.b-${b.n} { ${b.css} }\n`;
+            });
+
+            anims.forEach(a => {
+                cssStr += `.a-${a.n} { animation: kf_${a.n} 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }\n`;
+            });
+
+            document.getElementById('dynamic-alert-styles').innerHTML = cssStr;
+        };
+        generateAlertStyles();
+
+        // --- ALERT ENGINE ---
+        class AlertEngine {
+            constructor() {
+                this.container = document.getElementById('alert-container');
+                this.queue = [];
+                this.activeCount = 0;
+                this.maxActive = 5;
+                this.history = new Set();
+            }
+
+            getRandomStyle() {
+                const c = `t-c${Math.floor(Math.random()*10)+1}`;
+                const b = `b-b${Math.floor(Math.random()*5)+1}`;
+                const a = `a-a${Math.floor(Math.random()*10)+1}`;
+                return `${c} ${b} ${a}`;
+            }
+
+            trigger(id, title, msg, type='info') {
+                if(this.history.has(id)) return;
+                this.history.add(id);
+                if(this.history.size > 1000) this.history.clear();
+
+                this.queue.push({id, title, msg, type});
+                this.processQueue();
+            }
+
+            processQueue() {
+                if(this.queue.length === 0 || this.activeCount >= this.maxActive) return;
+                
+                const alert = this.queue.shift();
+                this.activeCount++;
+                
+                if(alert.type === 'critical' || alert.title.includes('MILLIONAIRE')) audio.highTone();
+                else if(alert.type === 'reward' || alert.type === 'milestone') audio.alertChime();
+                else if(alert.type === 'deduction') audio.bassPulse();
+                else audio.pop();
+
+                const el = document.createElement('div');
+                el.className = `sys-alert ${this.getRandomStyle()}`;
+                el.innerHTML = `
+                    <div class="alert-title">${alert.title}</div>
+                    <div class="alert-msg">${alert.msg}</div>
+                    <div class="alert-icon">${alert.type === 'reward' ? '💰' : alert.type === 'deduction' ? '🔥' : '✨'}</div>
+                `;
+
+                this.container.appendChild(el);
+
+                setTimeout(() => {
+                    el.style.opacity = '0';
+                    el.style.transform = 'scale(0.9) translateX(50px)';
+                    setTimeout(() => {
+                        if(el.parentNode) el.parentNode.removeChild(el);
+                        this.activeCount--;
+                        this.processQueue();
+                    }, 300);
+                }, 4000 + Math.random()*2000); 
+            }
+        }
+        const alerts = new AlertEngine();
+
+        // --- DASHBOARD LOGIC & FIREBASE LISTENERS ---
+        let state = {
+            totalPlayers: 0,
+            txCount: 0,
+            txHistory: [],
+            startTime: Date.now()
+        };
+
+        const updateDom = (id, val, cls=null) => {
+            const el = document.getElementById(id);
+            if(!el) return;
+            el.innerText = val;
+            if(cls) {
+                el.classList.remove('val-cyan', 'val-pink', 'val-gold');
+                el.classList.add(cls);
+            }
+            el.style.transform = 'scale(1.2)';
+            setTimeout(()=> el.style.transform = 'scale(1)', 150);
+        };
+
+        const setupMeters = () => {
+            const vM = document.getElementById('velocity-meter');
+            const aP = document.getElementById('activity-pulse');
+            for(let i=0; i<15; i++) {
+                let bar = document.createElement('div'); bar.className = 'meter-bar'; vM.appendChild(bar);
+                let node = document.createElement('div'); node.className = 'pulse-node'; aP.appendChild(node);
+            }
+        };
+        setupMeters();
+
+        const updateMetersRandomly = () => {
+            const bars = document.querySelectorAll('.meter-bar');
+            bars.forEach(b => b.style.height = (Math.random() * 80 + 10) + '%');
+            
+            const nodes = document.querySelectorAll('.pulse-node');
+            nodes.forEach(n => n.classList.remove('active'));
+            nodes[Math.floor(Math.random()*nodes.length)].classList.add('active');
+        };
+        setInterval(updateMetersRandomly, 1000);
+
+        // --- SPLASH INIT ---
+        // Clicking anywhere on the splash screen now works
+        document.getElementById('splash').addEventListener('click', () => {
+            audio.resume();
+            audio.highTone();
+            
+            document.getElementById('logo-top').style.transform = 'translateY(-150px)';
+            document.getElementById('logo-top').style.opacity = '0';
+            document.getElementById('logo-bottom').style.transform = 'translateY(150px)';
+            document.getElementById('logo-bottom').style.opacity = '0';
+            document.getElementById('vault-glow').style.opacity = '1';
+            document.getElementById('vault-glow').style.transform = 'scale(2)';
+            
+            setTimeout(() => {
+                document.getElementById('splash').style.opacity = '0';
+                setTimeout(() => document.getElementById('splash').style.display = 'none', 1000);
+            }, 800);
+
+            startFirebaseListeners();
+        });
+
+        // --- FIREBASE SUBSCRIPTIONS ---
+        const startFirebaseListeners = () => {
+            
+            onSnapshot(collection(db, "systemStats"), (snap) => {
+                snap.forEach(doc => {
+                    if(doc.id === 'global') {
+                        const data = doc.data();
+                        
+                        if(data.totalTransactions) {
+                            if(data.totalTransactions > state.txCount && state.txCount > 0) {
+                                let diff = data.totalTransactions - state.txCount;
+                                if(diff > 3) alerts.trigger(`burst_${data.totalTransactions}`, 'TRANSACTION BURST', `${diff} rapid transactions detected!`, 'warning');
+                                
+                                [50, 100, 500, 1000, 5000].forEach(m => {
+                                    if(state.txCount < m && data.totalTransactions >= m) {
+                                        alerts.trigger(`tx_m_${m}`, `MILESTONE REACHED`, `${m} Total Transactions Processed!`, 'milestone');
+                                    }
+                                });
+                            }
+                            state.txCount = data.totalTransactions;
+                            updateDom('stat-tx-count', formatNum(data.totalTransactions));
+                        }
+                        
+                        if(data.totalCandiesInCirculation !== undefined) {
+                            updateDom('stat-circulation', formatNum(data.totalCandiesInCirculation), 'val-pink');
+                        }
+                    }
+                });
+            });
+
+            onSnapshot(query(collection(db, "players"), orderBy("balance", "desc"), limit(10)), (snap) => {
+                if(!snap.empty) {
+                    const topPlayer = snap.docs[0].data();
+                    updateDom('stat-top-name', topPlayer.name || "Unknown");
+                    updateDom('stat-top-bal', formatNum(topPlayer.balance) + " 🍬");
+
+                    if(topPlayer.balance >= 1000000) {
+                        alerts.trigger(`mill_${snap.docs[0].id}`, 'CANDY MILLIONAIRE DETECTED', `${topPlayer.name} has crossed 1,000,000 candies!`, 'critical');
+                    }
+                }
+            });
+
+            onSnapshot(query(collection(db, "players"), orderBy("totalSpent", "desc"), limit(1)), (snap) => {
+                if(!snap.empty) {
+                    const topSpender = snap.docs[0].data();
+                    updateDom('stat-spend-name', topSpender.name || "Unknown");
+                    updateDom('stat-spend-val', formatNum(topSpender.totalSpent));
+
+                    if(topSpender.totalSpent > 100000) {
+                        alerts.trigger(`mega_${snap.docs[0].id}`, 'MEGA SPENDER', `${topSpender.name} has burned > 100k candies!`, 'critical');
+                    } else if (topSpender.totalSpent > 50000) {
+                        alerts.trigger(`big_${snap.docs[0].id}`, 'BIG SPENDER', `${topSpender.name} has burned > 50k candies!`, 'warning');
+                    }
+                }
+            });
+
+            onSnapshot(collection(db, "players"), (snap) => {
+                const count = snap.size;
+                if(count > state.totalPlayers && state.totalPlayers > 0) {
+                    alerts.trigger(`reg_${count}`, 'NEW REGISTRATION', `Player #${count} has entered Candyland!`, 'info');
+                    
+                    if(count === 1) alerts.trigger('reg_first', 'FIRST BLOOD', 'The first child has registered!', 'milestone');
+                    if(count % 10 === 0) alerts.trigger(`reg_10_${count}`, 'REGISTRATION SURGE', `${count} children are now playing!`, 'milestone');
+                    if([25, 50, 100, 200, 300].includes(count)) {
+                        alerts.trigger(`reg_m_${count}`, 'MAJOR MILESTONE', `Reached ${count} Total Registrations!`, 'critical');
+                    }
+                }
+                state.totalPlayers = count;
+                updateDom('stat-players', formatNum(count), 'val-cyan');
+
+                let active = 0;
+                snap.forEach(doc => {
+                    const d = doc.data();
+                    if(d.balance > 0) active++;
+                    if(d.balance === 0 && d.totalSpent > 0) { 
+                        alerts.trigger(`zero_${doc.id}`, 'ZERO BALANCE', `${d.name} has run out of candies!`, 'deduction');
+                    } else if (d.balance < 10000 && d.balance > 0 && d.totalSpent > 0) {
+                        alerts.trigger(`low_${doc.id}`, 'LOW BALANCE', `${d.name} is below 10k candies!`, 'warning');
+                    }
+                });
+                updateDom('stat-active', formatNum(active), 'val-gold');
+            });
+
+            const feedEl = document.getElementById('tx-feed');
+            let firstLoad = true;
+
+            onSnapshot(query(collection(db, "transactions"), orderBy("timestamp", "desc"), limit(20)), (snap) => {
+                const frag = document.createDocumentFragment();
+                let newTxCount = 0;
+
+                snap.docChanges().forEach(change => {
+                    if (change.type === "added") {
+                        const tx = change.doc.data();
+                        const id = change.doc.id;
+                        
+                        if(!firstLoad) {
+                            newTxCount++;
+                            if(tx.type === 'deduction') {
+                                if(state.txCount === 1) alerts.trigger('first_deduct', 'ECONOMY ACTIVE', 'First deduction recorded!', 'milestone');
+                                if(tx.amount >= 50000) alerts.trigger(`huge_spend_${id}`, 'MASSIVE DEDUCTION', `${tx.playerName} spent ${formatNum(tx.amount)} at once!`, 'critical');
+                            } else if(tx.type === 'reward') {
+                                if(tx.amount >= 30000) alerts.trigger(`huge_rew_${id}`, 'BIG REWARD', `${tx.playerName} just earned ${formatNum(tx.amount)}!`, 'reward');
+                            }
+                        }
+
+                        const div = document.createElement('div');
+                        div.className = `tx-item type-${tx.type}`;
+                        
+                        let timeString = "Just now";
+                        if(tx.timestamp) timeString = timeStr(tx.timestamp.toDate());
+
+                        const prefix = tx.type === 'reward' ? '+' : '-';
+                        
+                        div.innerHTML = `
+                            <div class="tx-info">
+                                <span class="tx-name">${tx.playerName || 'Unknown'}</span>
+                                <span class="tx-time">${timeString} • System</span>
+                            </div>
+                            <div class="tx-amount">${prefix}${formatNum(tx.amount)}</div>
+                        `;
+                        frag.appendChild(div);
+                    }
+                });
+
+                if(newTxCount > 5 && !firstLoad) {
+                    alerts.trigger(`frenzy_${Date.now()}`, 'SPENDING FRENZY', 'High volume of transactions detected!', 'warning');
+                }
+
+                if(!snap.empty) {
+                    feedEl.innerHTML = ''; 
+                    feedEl.appendChild(frag);
+                }
+                
+                firstLoad = false;
+            });
+        };
+
+    </script>
+</body>
+</html>
